@@ -11,7 +11,11 @@ import math
 import numpy
 
 import os
-os.environ["PYOPENGL_PLATFORM"] = "glx"
+import sys
+
+# wx and GLUT can use GLX through XWayland in a Wayland session.
+if sys.platform == "linux" and os.environ.get("DISPLAY"):
+    os.environ.setdefault("PYOPENGL_PLATFORM", "glx")
 
 try:
     import Image

@@ -10,9 +10,11 @@
 import math
 import sys
 import time
+from contextlib import contextmanager
 
 import os
-os.environ["PYOPENGL_PLATFORM"] = "glx"
+if sys.platform == "linux" and os.environ.get("DISPLAY"):
+    os.environ.setdefault("PYOPENGL_PLATFORM", "glx")
 
 from OpenGL.GL import *
 from OpenGL.GLU import *
@@ -24,6 +26,22 @@ history_point_count=200
 recent_point_count=20
 
 from shape import *
+
+@contextmanager
+def pushed_matrix():
+    glPushMatrix()
+    try:
+        yield
+    finally:
+        glPopMatrix()
+
+@contextmanager
+def primitive(mode):
+    glBegin(mode)
+    try:
+        yield
+    finally:
+        glEnd()
 
 def TranslateAfter(x, y, z):
     m = glGetFloatv(GL_MODELVIEW_MATRIX)
@@ -80,7 +98,7 @@ class CalibrationPlot:
         elif name == 'imu.'+self.name+'.calibration.points':
             self.points = value
 
-    def display_setup(self):
+    def display(self):
         width, height = self.dim
         ar = float(width) / float(height)
         glViewport(0, 0, width, height)
@@ -92,17 +110,18 @@ class CalibrationPlot:
 
         glClearColor(0, 0, 0, 0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glPushMatrix()
+        with pushed_matrix():
+            s = self.userscale
+            glScalef(s, s, s)
+            TranslateAfter(0, 0, -1)
+            glPolygonMode(GL_FRONT_AND_BACK, self.mode)
+            glLineWidth(1)
+            with pushed_matrix():
+                down = self.apply_alignment()
+                self.draw_fit()
+            self.draw_measurements(down)
 
-        s = self.userscale
-
-        glScalef(s, s, s)
-        TranslateAfter( 0, 0, -1 )
-
-        glPolygonMode(GL_FRONT_AND_BACK, self.mode)
-        glLineWidth(1)
-        glPushMatrix()
-
+    def apply_alignment(self):
         if not self.fusionQPose:
             return [0, 0, 1]
 
@@ -120,34 +139,29 @@ class CalibrationPlot:
     def draw_points(self):
         glPointSize(2)
         glColor3f(1,.3,.3)
-        glBegin(GL_POINTS)
-        for p in self.recentpoints:
-            glVertex3fv(p)
-        glEnd()
+        with primitive(GL_POINTS):
+            for p in self.recentpoints:
+                glVertex3fv(p)
 
         glPointSize(2)
         glColor3f(0,1,0)
-        glBegin(GL_POINTS)
-        for p in self.historypoints:
-            glVertex3fv(p)
-        glEnd()
+        with primitive(GL_POINTS):
+            for p in self.historypoints:
+                glVertex3fv(p)
 
         glColor3f(1, 1, 0)
         glPointSize(4)
-        glBegin(GL_POINTS)
-        if self.sigmapoints:
-            for p in self.sigmapoints:
-                glVertex3fv(p[:3])
-        glEnd()
+        with primitive(GL_POINTS):
+            if self.sigmapoints:
+                for p in self.sigmapoints:
+                    glVertex3fv(p[:3])
 
         glColor3f(0, 1, 1)
         glPointSize(4)
-        glBegin(GL_POINTS)
-        if self.points:
-            for p in self.points:
-                glVertex3fv(p[:3])
-        glEnd()
-        glPopMatrix()
+        with primitive(GL_POINTS):
+            if self.points:
+                for p in self.points:
+                    glVertex3fv(p[:3])
 
     def special(self, key, x, y):
         step = 5
@@ -213,15 +227,13 @@ class AccelCalibrationPlot(CalibrationPlot):
             return False
         return True
 
-    def display(self):
-        self.display_setup()
-        cal_sphere = self.cal_sphere
-
+    def draw_fit(self):
         if self.fit_sphere:
             glColor3f(0, .3, .8)
             self.fit_sphere.draw()
 
-        glPopMatrix()
+    def draw_measurements(self, down):
+        cal_sphere = self.cal_sphere
         glTranslatef(-cal_sphere[0], -cal_sphere[1], -cal_sphere[2])
         self.draw_points()
 
@@ -263,12 +275,7 @@ class CompassCalibrationPlot(CalibrationPlot):
             return False
         return True
 
-    def display(self):
-        down = self.display_setup()
-        cal_new_bias = self.mag_cal_new_bias
-        cal_new_sphere = self.mag_cal_new_sphere
-        cal_sphere = self.mag_cal_sphere
-
+    def draw_fit(self):
         if self.mag_fit_new_bias:
             glColor3f(1, 0, 0)
             self.mag_fit_new_bias.draw()
@@ -285,20 +292,19 @@ class CompassCalibrationPlot(CalibrationPlot):
             glColor3f(1, 0, 0)
             self.mag_fit_cone.draw()
 
-        glPopMatrix()
+    def draw_measurements(self, down):
+        cal_sphere = self.mag_cal_sphere
         glTranslatef(-cal_sphere[0], -cal_sphere[1], -cal_sphere[2])
 
         glColor3f(1,1,1)
         glLineWidth(3.8)
-        glBegin(GL_LINES)
-
-        try:
-            glColor3f(.8, .8, .8)
-            glVertex3fv(list(map(lambda x, y :-x*cal_sphere[3]+y, down, cal_sphere[:3])))
-            glVertex3fv(list(map(lambda x, y : x*cal_sphere[3]+y, down, cal_sphere[:3])))
-        except Exception as e:
-            print('ERROR!', down, cal_sphere, e)
-        glEnd()
+        with primitive(GL_LINES):
+            try:
+                glColor3f(.8, .8, .8)
+                glVertex3fv(list(map(lambda x, y :-x*cal_sphere[3]+y, down, cal_sphere[:3])))
+                glVertex3fv(list(map(lambda x, y : x*cal_sphere[3]+y, down, cal_sphere[:3])))
+            except Exception as e:
+                print('ERROR!', down, cal_sphere, e)
         self.draw_points()
 
 if __name__ == '__main__':
