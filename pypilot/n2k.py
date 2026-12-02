@@ -496,13 +496,8 @@ class N2KBridge(object):
             mode = self.course_reference_mode(course_ref)
             if mode is None:
                 return  # a bearing with no usable reference can't be steered to
+            # 129284 carries no xte; 129283 supplies it
             updates = {'track': track * 180.0 / 3.141592653589793, 'mode': mode}
-            try:
-                xte = message.get_field_by_id('xte').value
-            except Exception:
-                xte = None
-            if xte is not None:
-                updates['xte'] = self.apb_xte(xte)
             self.update_apb_message(device, updates)
             return
 
