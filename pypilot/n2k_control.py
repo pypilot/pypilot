@@ -124,8 +124,13 @@ def make_message(pgn, fields, id='', destination=255, priority=6):
 
 # The PGNs we accept 126208 Commands for
 COMMAND_PGNS = (127237, 126998)
-# 127237 fields that are lookups, refused as out of range when unreadable
-COMMAND_LOOKUPS = (5, 7, 9)
+# 127237 fields that are lookups, and the codes each accepts. Any other code,
+# or one that isn't available, is refused as out of range. Check the codes
+# here: nmea2000 decodes an unknown code as None in older releases but as
+# the bare number in newer ones.
+COMMAND_LOOKUPS = {5: range(STEERING_TRACK + 1),
+                   7: (REFERENCE_TRUE, REFERENCE_MAGNETIC),
+                   9: range(RUDDER_PORT + 1)}
 
 
 def field(message, name):
@@ -459,7 +464,7 @@ class N2KControl(object):
         for index, value in values.items():
             if index not in [5, 7, 9, 10, 11]:
                 errors[index] = PARAM_NOT_SUPPORTED
-            elif index in COMMAND_LOOKUPS and value is None:
+            elif index in COMMAND_LOOKUPS and value not in COMMAND_LOOKUPS[index]:
                 errors[index] = PARAM_OUT_OF_RANGE  # not available, or out of the lookup's range
 
         steering = values.get(5)
@@ -496,7 +501,7 @@ class N2KControl(object):
             errors[11] = PARAM_TEMPORARY_ERROR  # never reinterpret a heading as a wind angle
         if steering == STEERING_NFU and direction is None:
             errors[5] = PARAM_INVALID
-        if direction is not None and (steering != STEERING_NFU or direction > RUDDER_PORT):
+        if direction is not None and steering != STEERING_NFU:
             errors[9] = PARAM_INVALID
         if steering == STEERING_FU and (rudder is None or not self.rudder_present()):
             errors[5] = PARAM_TEMPORARY_ERROR

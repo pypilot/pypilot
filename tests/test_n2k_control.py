@@ -175,6 +175,19 @@ def test_unreadable_lookup_refused_as_out_of_range():
     assert client.sets == []
 
 
+@pytest.mark.parametrize('params,errors', [
+    ([(5, bytes([7]))], [nc.PARAM_OUT_OF_RANGE]),                     # steering not available
+    ([(5, bytes([4])), (7, bytes([2]))], [0, nc.PARAM_OUT_OF_RANGE]),   # reference: error
+    ([(5, bytes([4])), (7, bytes([3]))], [0, nc.PARAM_OUT_OF_RANGE]),   # reference: not available
+    ([(5, bytes([1])), (9, bytes([3]))], [0, nc.PARAM_OUT_OF_RANGE]),   # direction: no such code
+])
+def test_unknown_lookup_codes_refused_as_out_of_range(params, errors):
+    control, client, clock = make_control()
+    handle(control, Source(), command_payload(127237, params))
+    assert ack_codes(control) == (nc.PGN_ACK, errors)
+    assert client.sets == []
+
+
 # ---- path A: 127237 commands -------------------------------------------------
 
 def test_engage_with_heading_to_steer():
