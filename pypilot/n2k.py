@@ -332,12 +332,13 @@ class N2KBridge(object):
         self.msgs['gps'] = msg
 
     def course_reference_mode(self, reference):
-        if reference is None:
+        '''pypilot mode for a DIRECTION_REFERENCE code, None for Error (2),
+        not available (3) or anything else we can't steer by'''
+        if reference == n2k_control.REFERENCE_TRUE:
             return 'gps'
-        reference = str(reference).lower()
-        if 'mag' in reference or reference == 'm':
+        if reference == n2k_control.REFERENCE_MAGNETIC:
             return 'compass'
-        return 'gps'
+        return None
 
     def apb_xte(self, xte):
         # N2K XTE in meters is positive right of track (steer left),
@@ -489,11 +490,13 @@ class N2KBridge(object):
             if track is None:
                 return
             try:
-                course_ref = message.get_field_by_id('courseBearingReference').value
+                course_ref = message.get_field_by_id('courseBearingReference').raw_value
             except Exception:
                 course_ref = None
-            updates = {'track': track * 180.0 / 3.141592653589793,
-                       'mode': self.course_reference_mode(course_ref)}
+            mode = self.course_reference_mode(course_ref)
+            if mode is None:
+                return  # a bearing with no usable reference can't be steered to
+            updates = {'track': track * 180.0 / 3.141592653589793, 'mode': mode}
             try:
                 xte = message.get_field_by_id('xte').value
             except Exception:
