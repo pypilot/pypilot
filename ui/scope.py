@@ -13,7 +13,8 @@ import time
 import numpy
 
 import os
-os.environ["PYOPENGL_PLATFORM"] = "glx"
+if sys.platform == "linux" and os.environ.get("DISPLAY"):
+    os.environ.setdefault("PYOPENGL_PLATFORM", "glx")
 
 from OpenGL.GL import *
 from OpenGL.GLU import *

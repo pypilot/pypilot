@@ -39,7 +39,7 @@ class Sensor:
            data['device'] != self.device:
             return False
 
-        if not self.update(data):
+        if not self.update(data, source):
             return False
 
         if self.source.value != source:
@@ -53,7 +53,7 @@ class Sensor:
     def reset(self):
         raise NotImplementedError('reset should be overloaded')
 
-    def update(self, data):
+    def update(self, data, source=None):
         raise NotImplementedError('update should be overloaded')
 
     def register(self, _type, name, *args, **kwargs):
@@ -74,7 +74,7 @@ class BaseWind(Sensor):
         self.filter_constant = self.register(RangeProperty, 'filter_constant', 0.1, 0.01, 1.0, persistent=True)
         self.filter_factor = self.register(SensorValue, 'filter_factor')
 
-    def update(self, data):
+    def update(self, data, source=None):
         if 'direction' in data:
             data['direction'] += self.offset.value
 
@@ -110,6 +110,9 @@ class BaseWind(Sensor):
     def reset(self):
         self.direction.set(False)
         self.speed.set(False)
+        self.filtered_direction.set(False)
+        self.filtered_speed.set(0)
+        self.filter_factor.set(False)
 
     def weight(self):
         d = .01
@@ -118,7 +121,7 @@ class BaseWind(Sensor):
         # weight wind direction more with higher wind speed
         d = self.filter_constant.value*math.log(filtered_speed/5.0 + 1.1)
         direction = resolv(self.direction.value, self.filtered_direction.value)
-        if self.filtered_direction is False:
+        if self.filtered_direction.value is False:
             filtered_direction = direction
         else:
             filtered_direction = (1-d)*self.filtered_direction.value + d*direction
@@ -169,11 +172,13 @@ class APB(Sensor):
         # 300 is 30 degrees for 1/10th mile
         self.gain = self.register(RangeProperty, 'xte.gain', 300, 0, 3000, persistent=True)
         self.last_time = time.monotonic()
+        self.pending_command = None
 
     def reset(self):
-       self.xte.update(0)
+        self.pending_command = None
+        self.xte.update(0)
 
-    def update(self, data):
+    def update(self, data, source=None):
         t = time.monotonic()
         if t - self.last_time < .5: # only accept apb update at 2hz
             return False
@@ -190,18 +195,18 @@ class APB(Sensor):
         if data_mode != 'gps':
             return False
 
-        mode = self.client.values.values['ap.mode']
-        # do not apply heading change message if not enabled in nav mod
-        if mode.value != 'nav' or not self.client.values.values['ap.enabled'].value:
-            return True
-
-        command = data['track'] + self.gain.value*xte
-        #print('apb command', command, data)
-
-        heading_command = self.client.values.values['ap.heading_command']
-        if abs(heading_command.value - command) > .1:
-            heading_command.set(command)
+        self.pending_command = data['track'] + self.gain.value*xte
         return True
+
+    def apply_command(self, ap):
+        # This APB sentence may itself have made nav available this iteration.
+        command = self.pending_command
+        self.pending_command = None
+        if command is None or ap.mode.value != 'nav' or not ap.enabled.value:
+            return
+        heading = ap.heading_command
+        if heading.command_mode != 'nav' or abs(heading.value - command) > .1:
+            heading.internal_set(command, 'nav')
 
 class gps(Sensor):
     def __init__(self, client):
@@ -223,7 +228,7 @@ class gps(Sensor):
 
         self.rate.set(1.0)
 
-    def update(self, data):
+    def update(self, data, source=None):
         if 'fix' in data: # flatten if needed
             data.update(data['fix'])
             del data['fix']
@@ -234,7 +239,7 @@ class gps(Sensor):
             self.declination.set(data['declination'])
 
         self.fix.set(data)
-        self.filtered.update(data, time.monotonic())
+        self.filtered.update(data, time.monotonic(), source)
 
         if self.alignmentCounter.value > 0 and 'track' in data:
             # Reset the circular average when a new alignment is initiated.
@@ -276,7 +281,7 @@ class gps(Sensor):
         accel = ap.boatimu.SensorValues['accel'].value
         fusionQPose = ap.boatimu.SensorValues['fusionQPose'].value
         if accel and fusionQPose:
-            self.filtered.predict(accel, fusionQPose, time.monotonic())
+            self.filtered.predict(accel, fusionQPose, ap.boatimu.lasttimestamp)
 
     def reset(self):
         self.track.set(False)
@@ -300,15 +305,16 @@ class Water(Sensor):
         self.water_wind_speed = self.register(SensorValue, 'wind.speed')
         self.water_wind_direction = self.register(SensorValue, 'wind.direction')
 
-    def update(self, data):
+    def update(self, data, source=None):
         t = time.monotonic()
-        if 'speed' not in data:
+        if 'speed' not in data and 'leeway' not in data:
             return False
 
-        self.speed.set(data['speed'])
+        if 'speed' in data:
+            self.speed.set(data['speed'])
         if 'leeway' in data:
             self.leeway.set(data['leeway'])
-            self.leeway_source.update('sensor')
+            self.leeway.source.update('sensor')
             self.last_leeway_measurement = t
         return True
 

@@ -402,7 +402,7 @@ class BoatIMU:
         self.alignmentQ.last = False
 
         # -90 be default is mounted so user is facing display
-        self.heading_off = self.register(RangeProperty, 'heading_offset', 90, -180, 180, persistent=True)
+        self.heading_off = self.register(RangeProperty, 'heading_offset', 90, -360, 360, persistent=True)
         self.heading_off.last = 3000 # invalid
 
         self.alignmentCounter = self.register(Property, 'alignmentCounter', 0)
@@ -468,6 +468,9 @@ class BoatIMU:
                 nextdata = self.imu.pipe.recv()
                 if not nextdata:
                     break
+                # Keep a calibration update even if a newer sample supersedes this one.
+                if data and data.get('compass_calibration_updated'):
+                    nextdata['compass_calibration_updated'] = True
                 data = nextdata
 
         if not data:

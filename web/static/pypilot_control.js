@@ -155,14 +155,14 @@ $(document).ready(function() {
 
         $('#add_profile').off('click');
         $('#add_profile').click(function(event) {
-            profile = prompt(_("Enter profile name."));
-            if(profile != null) {
-                if(profiles.includes(profile))
-                    alert("Already have profile " + profile);
+            var new_profile = prompt(_("Enter profile name."));
+            if(new_profile != null) {
+                if(profiles.includes(new_profile))
+                    alert("Already have profile " + new_profile);
                 else {
-                    profiles.push(profile);
+                    profiles.push(new_profile);
                     //pypilot_set('profiles', profiles);
-                    pypilot_set('profile', profile);
+                    pypilot_set('profile', new_profile);
                 }
             }
         });
@@ -208,7 +208,7 @@ $(document).ready(function() {
 
                 if(cur_profile != profile) {
                     alert(_("Failed to capture profiles for export!"));
-                    if(exporing_profiles.length)
+                    if(exporting_profiles.length)
                         pypilot_set('profile', exporting_profiles[exporting_profiles.length-1]);
                     else
                         pypilot_set('profile', cur_profile);
@@ -229,7 +229,7 @@ $(document).ready(function() {
                     for(var p in profiled_values) {
                         text.push('[profile="' + p + '"]');
                         for(var name in profiled_values[p])
-                            text.push(name + '=' + profiled_values[profile][name]);
+                            text.push(name + '=' + JSON.stringify(profiled_values[p][name]));
                     }
 
                     function saveTextFile(text, filename) {
@@ -290,6 +290,10 @@ $(document).ready(function() {
             var initial_profile = profile;
             var cur_profile = null;
             var tries = 0;
+            function failImport(message) {
+                pypilot_set('profile', initial_profile);
+                alert(message);
+            }
             function import_profiles(lines) {
                 while(lines.length) {
                     line = lines.shift();
@@ -304,7 +308,7 @@ $(document).ready(function() {
                         if(name.slice(1) == 'profile') {
                             const m = data.match(/"([^"]*)"/);
                             if(!m) {
-                                alert(_("Malformed profile config!"));
+                                failImport(_("Malformed profile config!"));
                                 return;
                             }
 
@@ -314,15 +318,20 @@ $(document).ready(function() {
                             setTimeout(import_profiles, 0, lines);
                             return;
                         } else {
-                            alert(_("Malformed profile config!"));
+                            failImport(_("Malformed profile config!"));
                             return;
                         }
                     } else if (cur_profile != null) {
-                        if(cur_profile == profile)
-                            pypilot_set(name, data);
-                        else {
+                        if(cur_profile == profile) {
+                            try {
+                                pypilot_set(name, JSON.parse(data));
+                            } catch (error) {
+                                failImport(_("Malformed profile config!"));
+                                return;
+                            }
+                        } else {
                             if(tries > 150)
-                                alert(_('Failed to import profiles'));
+                                failImport(_('Failed to import profiles'));
                             else {
                                 lines.unshift(line);
                                 tries++;
@@ -488,8 +497,11 @@ $(document).ready(function() {
 //        socket.disconnect();
     }
     
+    var ping_timer;
+    socket.on('disconnect', () => window.clearInterval(ping_timer));
     socket.on('connect', () => {
-        window.setInterval(function() {
+        window.clearInterval(ping_timer);
+        ping_timer = window.setInterval(function() {
             start_time = (new Date).getTime();
             try {
                 socket.emit('ping');
@@ -512,9 +524,6 @@ $(document).ready(function() {
     });
     
     var heading = 0;
-    var heading_command = 0;
-    var heading_set_time = new Date().getTime();
-    var heading_local_command;
     var last_rudder_data = {};
     var current_mode = "NA";
 
@@ -603,10 +612,8 @@ $(document).ready(function() {
             }
         }
 
-        if('ap.heading_command' in data) {
-            heading_command = data['ap.heading_command'];
-            $('#heading_command').text(heading_str(heading_command));
-        }
+        if('ap.heading_command' in data)
+            $('#heading_command').text(heading_str(data['ap.heading_command']));
 
         if('ap.pilot' in data) {
             value= data['ap.pilot'];
@@ -782,7 +789,7 @@ $(document).ready(function() {
     }
 
     function pypilot_watch(name, period=true) {
-        if(period === false && !(name in watches && watches[name]))
+        if(period === false && !(name in watches && watches[name] !== false))
             return; // already not watching, no need to inform server
         watches[name] = period;
         try {
@@ -811,14 +818,7 @@ $(document).ready(function() {
         if(!engaged)
             return;
         
-        time = new Date().getTime();
-        if(time - heading_set_time > 1000)
-            heading_local_command = heading_command;
-        heading_set_time = time;
-        if($('#mode').val().includes('wind'))
-            x = -x;
-        heading_local_command += x;
-        pypilot_set('ap.heading_command', heading_local_command);
+        pypilot_set('ap.heading_command_delta', x);
     }
 
     // update manual servo command

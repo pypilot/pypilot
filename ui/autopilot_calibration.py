@@ -17,8 +17,6 @@ import wx
 import wx.glcanvas
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from OpenGL.GL import *
-from OpenGL.GLU import *
 from pypilot import quaternion
 from pypilot.client import pypilotClient
 

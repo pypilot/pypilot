@@ -23,6 +23,8 @@
 DEFAULT_PORT = 20220
 
 import fcntl
+import calendar
+from datetime import datetime
 import multiprocessing
 import select
 import socket
@@ -58,6 +60,8 @@ def check_nmea_cksum(line):
         return False
 
 gps_timeoffset = 0
+
+# I think this is not needed, since there are separate processes not threads??
 _gps_time_lock = threading.Lock()  # guard gps_timeoffset across threads / bridge process parsers
 def parse_nmea_gps(line):
     def degrees_minutes_to_decimal(n):
@@ -76,9 +80,10 @@ def parse_nmea_gps(line):
         gps = {}
 
         try: # since we are given only time and not date, use current day
-            x = time.strptime(data[0], '%H%M%S.%f')
+            time_format = '%H%M%S.%f' if '.' in data[0] else '%H%M%S'
+            x = datetime.strptime(data[0], time_format)
             sec_in_day = 86400
-            tod = (x.tm_hour*60+x.tm_min)*60+x.tm_sec
+            tod = (x.hour*60+x.minute)*60+x.second+x.microsecond/1e6
             t0 = time.time()
             global gps_timeoffset
             with _gps_time_lock:
@@ -98,16 +103,28 @@ def parse_nmea_gps(line):
                         gps_timeoffset += sec_in_day
                         ts += sec_in_day
                     print('reset gps timeoffset', day, ts, t0)
+            if len(data) > 8 and data[8]:
+                try:
+                    date = time.strptime(data[8], '%d%m%y')
+                except ValueError:
+                    pass # Preserve nearest-day fallback when the date is invalid.
+                else:
+                    ts = calendar.timegm((date.tm_year, date.tm_mon, date.tm_mday,
+                                          0, 0, 0)) + tod
         except Exception:
             ts = time.time()
 
         lat = degrees_minutes_to_decimal(float(data[2]))
         if data[3] == 'S':
             lat = -lat
+        elif data[3] != 'N':
+            return False
 
         lon = degrees_minutes_to_decimal(float(data[4]))
         if data[5] == 'W':
             lon = -lon
+        elif data[5] != 'E':
+            return False
 
         speed = float(data[6]) if data[6] else 0
 
@@ -146,7 +163,10 @@ def parse_nmea_wind(line):
     if line[3:6] != 'MWV':
         return False
 
-    data = line.split(',')
+    data = line.partition('*')[0].split(',')
+    if len(data) < 6 or data[5] != 'A' or data[2] not in ('R', 'T'):
+        return False
+
     msg = {}
     try:
         msg['direction'] = float(data[1])
@@ -160,6 +180,8 @@ def parse_nmea_wind(line):
             speed *= .53995
         elif speedunit == 'M': # m/s
             speed *= 1.94384
+        elif speedunit != 'N':
+            return False
         msg['speed'] = speed
     except Exception as e:
         print(_('nmea failed to parse wind'), line, e)
@@ -171,7 +193,10 @@ def parse_nmea_rudder(line):
     if line[3:6] != 'RSA':
         return False
 
-    data = line.split(',')
+    data = line.partition('*')[0].split(',')
+    if len(data) < 3 or data[2] != 'A':
+        return False
+
     try:
         angle = float(data[1])
     except (ValueError, IndexError):
@@ -219,6 +244,8 @@ def parse_nmea_apb(line):
         if len(data) < 14:
             # short APB sentence can drive the autopilot; bail before indexing
             print(_('nmea short apb sentence'), len(data), line)
+            return False
+        if data[0] != 'A' or data[1] != 'A':
             return False
         mode = 'compass' if data[13] == 'M' else 'gps'
         track = float(data[12])
@@ -275,7 +302,7 @@ def parse_nmea_water(line):
     elif line[3:6] == 'LWY':
         try:
             # for now only use the knots field
-            data = line.split(',')
+            data = line.partition('*')[0].split(',')
             if data[1] == 'A':
                 leeway = float(data[2])
                 return 'water', {'leeway': leeway}
@@ -483,7 +510,8 @@ class Nmea:
                 self.send_nmea('APXDR,A,%.3f,D,PTCH' % values['imu.pitch'].value)
                 self.send_nmea('APXDR,A,%.3f,D,ROLL' % values['imu.roll'].value)
                 self.send_nmea('APHDM,%.3f,M' % values['imu.heading_lowpass'].value)
-                self.send_nmea('APROT,%.3f,A' % values['imu.headingrate_lowpass'].value)
+                # NMEA ROT is degrees per minute; the IMU reports degrees per second.
+                self.send_nmea('APROT,%.3f,A' % (60 * values['imu.headingrate_lowpass'].value))
                 self.last_imu_time = time.monotonic()
 
             # limit output rate of wind and rudder

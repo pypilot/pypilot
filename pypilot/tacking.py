@@ -100,10 +100,10 @@ class Tack:
     def poll(self):
         # if we have wind data, use it to determine the tacking direction
         r = False
-        if self.use_wind_direction and self.ap.sensors.wind.source.value != 'none':
+        if self.use_wind_direction.value and self.ap.sensors.wind.source.value != 'none':
             d = resolv(self.ap.sensors.wind.direction.value)
             r = self.wind_log.update(d)
-        elif self.use_heel and time.monotonic() - self.time > 30:
+        elif self.use_heel.value and time.monotonic() - self.time > 30:
             r = self.heel_log.update(self.ap.boatimu.heel)
 
         if r:
@@ -117,6 +117,7 @@ class Tack:
             self.direction.update('none')
 
         if self.state.value == 'none':  # not tacking
+            self.timeout.update(0)
             return # done
 
         # tacking initiated, enter waiting state
@@ -168,7 +169,8 @@ class Tack:
             if 100*d > self.threshold.value:
                 self.state.update('none')
                 self.direction.set('none')
-                ap.heading_command.set(tack_heading)
+                ap.heading_command.internal_set(tack_heading)
+                ap.heading_command.last_user_command = None
                 self.count.set(self.count.value + 1)
                 return
 

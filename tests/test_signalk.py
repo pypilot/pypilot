@@ -153,3 +153,154 @@ def test_timestamp_non_string_rejected():
     import signalk as sk
     with pytest.raises(ValueError):
         sk._parse_signalk_timestamp(1234567890)
+
+
+class _Value:
+    def __init__(self, v): self.value = v
+    def set(self, v): self.value = v
+
+
+def _bad_status_websocket(status_code):
+    """A stand-in for the websocket module whose handshake fails."""
+    class WebSocketBadStatusException(Exception):
+        def __init__(self, msg, status):
+            super().__init__(msg)
+            self.status_code = status
+
+    class _Module:
+        pass
+    mod = _Module()
+    mod.WebSocketBadStatusException = WebSocketBadStatusException
+
+    def create_connection(url, **kwargs):
+        raise WebSocketBadStatusException('Handshake status %d' % status_code, status_code)
+    mod.create_connection = create_connection
+    return mod
+
+
+def _connect_with_status(monkeypatch, tmp_path, status_code):
+    import signalk as sk
+    token_file = tmp_path / 'signalk-token'
+    token_file.write_text('stored-token')
+    monkeypatch.setattr(sk, 'token_path', str(token_file))
+    monkeypatch.setattr(sk, 'websocket', _bad_status_websocket(status_code))
+    obj = sk.signalk.__new__(sk.signalk)
+    obj.token = 'stored-token'
+    obj.signalk_ws_url = 'ws://192.168.1.104:3000/signalk/v1/stream?subscribe=none'
+    obj.tls_verify = _Value(True)
+    obj.connect_signalk()
+    return obj, token_file
+
+
+def test_restarting_server_does_not_discard_token(monkeypatch, tmp_path):
+    """A SignalK server that is (re)starting answers 503: the token is still
+    good and must not be thrown away (that forced a new access request, to be
+    approved again by hand, after every SignalK restart)."""
+    obj, token_file = _connect_with_status(monkeypatch, tmp_path, 503)
+    assert obj.token == 'stored-token'
+    assert token_file.exists()
+
+
+def test_unauthorized_discards_token(monkeypatch, tmp_path):
+    obj, token_file = _connect_with_status(monkeypatch, tmp_path, 401)
+    assert obj.token is False
+    assert not token_file.exists()
+
+
+def test_access_request_asks_for_readwrite(monkeypatch):
+    """pypilot publishes heading and attitude, so it needs write access;
+    without "permissions" the SignalK admin offers the request as read only."""
+    import signalk as sk
+    sent = {}
+
+    class _Resp:
+        status_code = 202
+        content = b'{"state": "PENDING", "href": "/signalk/v1/requests/1"}'
+
+    class _Requests:
+        def post(self, url, data=None, **kwargs):
+            sent['url'] = url
+            sent['data'] = data
+            return _Resp()
+    monkeypatch.setattr(sk, 'requests', _Requests())
+    obj = sk.signalk.__new__(sk.signalk)
+    obj.signalk_access_url = False
+    obj.uid = _Value('pypilot-12345678901')
+    obj.signalk_http_base = 'http://192.168.1.104:3000'
+    obj.signalk_host_port = '192.168.1.104:3000'
+    obj.tls_verify = _Value(True)
+    obj.request_access()
+    assert sent['data']['permissions'] == 'readwrite'
+    assert sent['data']['clientId'] == 'pypilot-12345678901'
+
+
+def test_anonymous_input_then_approved_connection(monkeypatch, tmp_path, capsys):
+    import json
+    from types import SimpleNamespace as Stub
+    from unittest.mock import Mock
+    import signalk as sk
+
+    token_file = tmp_path / 'signalk-token'
+    monkeypatch.setattr(sk, 'token_path', str(token_file))
+    requests = pytest.importorskip('requests')
+    http = Mock(spec=requests)
+    http.exceptions = requests.exceptions
+    http.get.side_effect = [
+        requests.exceptions.ConnectTimeout(),
+        Stub(content=b'{"state":"PENDING"}'),
+        Stub(content=b'{"state":"COMPLETED","accessRequest":{"permission":"APPROVED","token":"approved"}}'),
+    ]
+    monkeypatch.setattr(sk, 'requests', http)
+    now = 100
+    monkeypatch.setattr(sk.time, 'monotonic', lambda: now)
+    sockets = []
+    def connect(url, **kwargs):
+        ws = Mock()
+        ws.recv.side_effect = BlockingIOError
+        sockets.append((kwargs, ws))
+        return ws
+    monkeypatch.setattr(sk, 'websocket', Stub(create_connection=connect))
+    obj = sk.signalk.__new__(sk.signalk)
+    obj.process = obj.zero_conf = obj.last_manual_signalk_host = obj.token = obj.ws = False
+    obj.initialized = True
+    obj.enabled = obj.tls_verify = obj.put_enabled = _Value(True)
+    obj.signalk_host = _Value('')
+    obj.signalk_host_port = 'test:3000'
+    obj.signalk_ws_url = 'ws://test:3000/stream'
+    obj.signalk_access_url = 'http://test:3000/requests/request'
+    obj.last_access_request_time = float('-inf')
+    obj.period = _Value(.5)
+    obj.subscribe_policy = _Value('instant')
+    obj.last_values = {}
+    obj.last_sources = {}
+    obj.signalk_last_msg_time = {}
+    obj.client = Mock()
+    pending_url = obj.signalk_access_url
+    obj.poll()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and 'timed out' in lines[0]
+    assert obj.signalk_access_url == pending_url
+    now += 9
+    obj.poll()
+    assert http.get.call_count == 1
+    assert len(sockets) == 1 and 'header' not in sockets[0][0]
+    assert obj.token is False
+    obj.client.receive_single.side_effect = [('gps.source', 'none'), ('timestamp', 1), None]
+    obj.send_signalk = Mock()
+    obj.poll()
+    assert 'navigation.position' in sockets[0][1].send.call_args.args[0]
+    obj.send_signalk.assert_not_called()
+    obj.receive_signalk(json.dumps({'updates': [{'timestamp': 't', 'put': [
+        {'path': 'steering.autopilot.engaged', 'value': True}]}]}))
+    obj.client.set.assert_not_called()
+    now += 1
+    obj.poll()  # Retry the same pending GET after ten seconds.
+    assert http.get.call_count == 2 and obj.signalk_access_url == pending_url
+    now += 10
+    obj.poll()  # Approval arrives.
+    assert [call.args[0] for call in http.get.call_args_list] == [pending_url] * 3
+    http.post.assert_not_called()
+    sockets[0][1].close.assert_called_once()
+    obj.poll()  # Connect using the approved token.
+    assert len(sockets) == 2 and sockets[1][0]['header'] == {'Authorization': 'JWT approved'}
+    assert token_file.read_text() == 'approved'
