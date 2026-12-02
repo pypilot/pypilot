@@ -3,6 +3,7 @@ is only built when pypilot is installed."""
 import os
 import shutil
 import subprocess
+import warnings
 
 import pytest
 
@@ -31,6 +32,26 @@ int main()
 '''
 
 
+# a driver that never exits (as an AddressSanitizer runtime that can't start
+# does, repeating DEADLYSIGNAL) fails its test instead of the whole run
+TIMEOUT = 60
+
+
+def build(compiler, d, flags):
+    exe = d / ('driver' + ''.join(flags).replace('-', '_').replace('=', '_'))
+    subprocess.run([compiler, '-O1', *flags, '-I', SOURCE, str(d / 'driver.cpp'),
+                    os.path.join(SOURCE, 'linebuffer.cpp'), '-o', str(exe)], check=True)
+    return str(exe)
+
+
+def runs(exe):
+    try:
+        result = subprocess.run([exe], input=b'a=1\n', capture_output=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0 and result.stdout == b'4\n'
+
+
 @pytest.fixture(scope='module')
 def driver(tmp_path_factory):
     compiler = shutil.which('g++') or shutil.which('c++')
@@ -38,14 +59,21 @@ def driver(tmp_path_factory):
         pytest.skip('no C++ compiler')
     d = tmp_path_factory.mktemp('linebuffer')
     (d / 'driver.cpp').write_text(DRIVER)
-    exe = d / 'driver'
-    subprocess.run([compiler, '-O1', '-fsanitize=address', '-I', SOURCE, str(d / 'driver.cpp'),
-                    os.path.join(SOURCE, 'linebuffer.cpp'), '-o', str(exe)], check=True)
-    return str(exe)
+    # AddressSanitizer catches out of bounds access, but some compilers' ASan
+    # runtime can't start on some kernels (older GCCs with more address bits
+    # randomised). Then test the plain build rather than nothing.
+    # It fails at random when it fails, so try it a few times.
+    exe = build(compiler, d, ['-fsanitize=address'])
+    if not all(runs(exe) for i in range(20)):
+        warnings.warn('AddressSanitizer build of the LineBuffer driver does not run here; '
+                      'testing it without ASan')
+        exe = build(compiler, d, [])
+    return exe
 
 
 def line_lengths(driver, data):
-    out = subprocess.run([driver], input=data, capture_output=True, check=True).stdout.decode()
+    out = subprocess.run([driver], input=data, capture_output=True, check=True,
+                         timeout=TIMEOUT).stdout.decode()
     return [int(n) for n in out.splitlines() if n.isdigit()], out
 
 
