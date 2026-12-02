@@ -381,7 +381,7 @@ class N2KBridge(object):
             try:
                 angle_rad = message.get_field_by_id('windAngle').value
                 speed_ms = message.get_field_by_id('windSpeed').value
-                ref = message.get_field_by_id('reference').value or 'Apparent'
+                ref = message.get_field_by_id('reference').value
             except Exception:
                 return
             if angle_rad is None or speed_ms is None:
@@ -393,7 +393,9 @@ class N2KBridge(object):
             elif ref in ('True (boat referenced)', 'True (water referenced)'):
                 name = 'truewind'
             else:
-                return  # ground referenced wind is a direction over ground, not an angle off the bow
+                # Unknown references cannot be assumed apparent. Ground
+                # references are directions over ground, not angles off the bow.
+                return
             self.msgs[name] = {'direction': direction_deg, 'speed': speed_knots, 'device': device}
             return
 
