@@ -460,6 +460,11 @@ class N2KBridge(object):
                 sog_ms = None
             try:
                 cog_rad = message.get_field_by_id('cog').value
+                reference = message.get_field_by_id('cogReference').raw_value
+                # GPS track is true north. Without a magnetic variation we
+                # cannot use magnetic COG, nor an error/unavailable reference.
+                if reference != n2k_control.REFERENCE_TRUE:
+                    cog_rad = None
             except Exception:
                 cog_rad = None
             if sog_ms is not None:
