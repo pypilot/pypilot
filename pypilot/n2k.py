@@ -28,8 +28,8 @@ except Exception as e:
 
 log = logging.getLogger('n2k')
 
-# With nothing from pypilot for this long, its sensor values are no longer
-# sent: IMU values arrive many times a second while pypilot is running.
+# With nothing from pypilot for this long, its status and sensor values are
+# no longer sent: IMU values arrive many times a second while it runs.
 PYPILOT_SILENT_TIME = 2.0
 
 
@@ -137,6 +137,7 @@ class N2KBridge(object):
         self.gps_devices = {}
         self.nav_devices = {}
         self.control = n2k_control.N2KControl(self.client, self.last_values, control_settings)
+        self.control.pypilot_live = self.pypilot_live
 
         self.setup_watches()
 
@@ -163,6 +164,12 @@ class N2KBridge(object):
         if watch != self.watch_gps_fix:
             self.client.watch('gps.filtered.fix', watch)
             self.watch_gps_fix = watch
+
+    def pypilot_live(self):
+        '''pypilot has sent us something lately: IMU values arrive many times a
+        second while it runs. Status and sensor PGNs are only sent while it has,
+        since last_values keeps the last of each.'''
+        return time.monotonic() - self.last_pypilot_time < PYPILOT_SILENT_TIME
 
     def next_sid(self):
         # SID ties together PGNs derived from the same sample; 0-252 are valid, 255 means unavailable
@@ -530,11 +537,9 @@ class N2KBridge(object):
             return
 
         t = time.monotonic()
-        # Sensor values are sent only while pypilot is sending us anything:
-        # last_values keeps the last of each, and a silent pypilot must not
-        # look like a steady boat on the bus. A value pypilot reports as lost
-        # (False) or not yet known is not sent at all.
-        live = t - self.last_pypilot_time < PYPILOT_SILENT_TIME
+        # A silent pypilot must not look like a steady boat on the bus, and a
+        # value pypilot reports as lost (False) or not yet known isn't sent.
+        live = self.pypilot_live()
 
         def number(name):
             value = self.last_values.get(name)

@@ -233,6 +233,9 @@ class N2KControl(object):
         self.now = now
         self.gateway = None
         self.outbox = []
+        # whether pypilot is being heard; set by the bridge. Status is only
+        # sent while it is, so a silent pypilot doesn't look engaged.
+        self.pypilot_live = lambda: True
 
         # values we set that pypilot hasn't reported yet: name -> (value, time).
         # Actions build on them, so +1 +1 +1 adds 3 even before pypilot has reported
@@ -834,7 +837,7 @@ class N2KControl(object):
 
     def send_127501(self):
         bank = self.bank()
-        if bank is None:
+        if bank is None or not self.pypilot_live():
             return
         now = self.now()
         state = self.indicators(now)
@@ -925,7 +928,7 @@ class N2KControl(object):
                 values.get('ap.heading_command'), bool(self.manual_command()))
 
     def send_127237(self):
-        if not self.settings['output'].value:
+        if not self.settings['output'].value or not self.pypilot_live():
             return
         self.outbox.append(self.heading_track_control())
         self.last_127237 = (self.now(), self.status_key())
@@ -1142,10 +1145,10 @@ class N2KControl(object):
         '''ISO request (59904) handler for the library, True if answered'''
         if self.level() == OFF:
             return False
-        if pgn == 127237 and self.settings['output'].value:
+        if pgn == 127237 and self.settings['output'].value and self.pypilot_live():
             self.send_127237()
             return True
-        if pgn == 127501 and self.bank() is not None:
+        if pgn == 127501 and self.bank() is not None and self.pypilot_live():
             self.send_127501()
             return True
         if pgn == 126998:

@@ -86,3 +86,15 @@ def test_heard_from_pypilot_when_it_sends_anything():
 
     asyncio.run(one_poll())
     assert time.monotonic() - bridge.last_pypilot_time < 1
+
+
+def test_no_autopilot_status_from_a_silent_pypilot():
+    bridge, gateway = bridge_with({'ap.enabled': True, 'ap.mode': 'compass', 'ap.heading_command': 90.0})
+    bridge.client.registered['n2k.switch.bank'].value = 3
+    bridge.last_pypilot_time = time.monotonic() - n2k.PYPILOT_SILENT_TIME - 1
+    asyncio.run(bridge.output_pgns())
+    assert [m.PGN for m in gateway.sent if m.PGN in (127237, 127501)] == []
+    # once pypilot is heard, status goes out at once
+    bridge.last_pypilot_time = time.monotonic()
+    asyncio.run(bridge.output_pgns())
+    assert {127237, 127501} <= {m.PGN for m in gateway.sent}

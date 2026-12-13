@@ -3,6 +3,7 @@ Smoke test of N2KBridge's wiring of N2KControl: settings registration,
 PGN filters, library hooks and sending, without a CAN bus or pypilot server.
 """
 import asyncio
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -154,6 +155,9 @@ def test_hooks_answer_commands():
     assert handled
     assert ('ap.enabled', True) in bridge.client.sets
     assert [m.PGN for m in gateway.sent if m.PGN == 126208] == [126208]
+    # status is only given while pypilot is heard
+    assert not asyncio.run(gateway.iso_request_handler(Source(), 127237))
+    bridge.last_pypilot_time = time.monotonic()
     assert asyncio.run(gateway.iso_request_handler(Source(), 127237))
     assert not asyncio.run(gateway.iso_request_handler(Source(), 130306))
 
