@@ -28,6 +28,10 @@ except Exception as e:
 
 log = logging.getLogger('n2k')
 
+# With nothing from pypilot for this long, its sensor values are no longer
+# sent: IMU values arrive many times a second while pypilot is running.
+PYPILOT_SILENT_TIME = 2.0
+
 
 def gps_timestamp(message):
     '''epoch seconds from a message's date and time fields, as the other gps inputs report'''
@@ -129,6 +133,7 @@ class N2KBridge(object):
         self.fd_to_source = {}
         self.msgs = {}
         self.last_imu_time = time.monotonic()
+        self.last_pypilot_time = 0  # nothing heard from pypilot yet
         self.gps_devices = {}
         self.nav_devices = {}
         self.control = n2k_control.N2KControl(self.client, self.last_values, control_settings)
@@ -184,6 +189,8 @@ class N2KBridge(object):
             pgns.append(127251)
         if self.n2k_output_enable['rudder'].value:
             pgns.append(127245)
+        if self.n2k_output_enable['wind'].value:
+            pgns.append(130306)
         return pgns + self.control.transmit_pgns()
 
     def transport_include_pgns(self):
@@ -522,16 +529,28 @@ class N2KBridge(object):
         if not self.gateway or not self.gateway.ready:
             return
 
-        values = self.last_values
         t = time.monotonic()
+        # Sensor values are sent only while pypilot is sending us anything:
+        # last_values keeps the last of each, and a silent pypilot must not
+        # look like a steady boat on the bus. A value pypilot reports as lost
+        # (False) or not yet known is not sent at all.
+        live = t - self.last_pypilot_time < PYPILOT_SILENT_TIME
+
+        def number(name):
+            value = self.last_values.get(name)
+            if not live or isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            return float(value)
 
         if self.n2k_output_enable['attitude'].value or self.n2k_output_enable['heading'].value or \
-           self.n2k_output_enable['rate_of_turn'].value or self.n2k_output_enable['rudder'].value:
+           self.n2k_output_enable['rate_of_turn'].value or self.n2k_output_enable['rudder'].value or \
+           self.n2k_output_enable['wind'].value:
             if t - self.last_imu_time > 0.1:
                 sid = self.next_sid()
-                if self.n2k_output_enable['attitude'].value and 'imu.pitch' in values and 'imu.roll' in values:
-                    pitch_rad = values['imu.pitch'] * 3.141592653589793 / 180.0
-                    roll_rad = values['imu.roll'] * 3.141592653589793 / 180.0
+                pitch, roll = number('imu.pitch'), number('imu.roll')
+                if self.n2k_output_enable['attitude'].value and pitch is not None and roll is not None:
+                    pitch_rad = pitch * 3.141592653589793 / 180.0
+                    roll_rad = roll * 3.141592653589793 / 180.0
                     # PGN 127257 requires: sid, yaw, pitch, roll, reserved_56
                     fields = [
                         nmea2000.NMEA2000Field(id='sid', value=sid),
@@ -543,8 +562,9 @@ class N2KBridge(object):
                     message = nmea2000.NMEA2000Message(PGN=127257, source=0, destination=255, priority=3, fields=fields)
                     await self.send_message(message)
 
-                if self.n2k_output_enable['heading'].value and 'imu.heading_lowpass' in values:
-                    heading_rad = values['imu.heading_lowpass'] * 3.141592653589793 / 180.0
+                heading = number('imu.heading_lowpass')
+                if self.n2k_output_enable['heading'].value and heading is not None:
+                    heading_rad = heading * 3.141592653589793 / 180.0
                     # Include required PGN 127250 fields: sid, heading, deviation, variation, reference, reserved_58
                     fields = [
                         nmea2000.NMEA2000Field(id='sid', value=sid),
@@ -557,8 +577,9 @@ class N2KBridge(object):
                     message = nmea2000.NMEA2000Message(PGN=127250, source=0, destination=255, priority=3, fields=fields)
                     await self.send_message(message)
 
-                if self.n2k_output_enable['rate_of_turn'].value and 'imu.headingrate_lowpass' in values:
-                    rot_rad_per_s = values['imu.headingrate_lowpass'] * 3.141592653589793 / 180.0
+                rate = number('imu.headingrate_lowpass')
+                if self.n2k_output_enable['rate_of_turn'].value and rate is not None:
+                    rot_rad_per_s = rate * 3.141592653589793 / 180.0
                     # PGN 127251 requires: sid, rate, reserved_40
                     fields = [
                         nmea2000.NMEA2000Field(id='sid', value=sid),
@@ -568,10 +589,26 @@ class N2KBridge(object):
                     message = nmea2000.NMEA2000Message(PGN=127251, source=0, destination=255, priority=3, fields=fields)
                     await self.send_message(message)
 
-                if self.n2k_output_enable['rudder'].value:
+                if self.n2k_output_enable['rudder'].value and live:
                     message = self.control.rudder()
                     if message:
                         await self.send_message(message)
+
+                direction, speed = number('wind.direction'), number('wind.speed')
+                if self.n2k_output_enable['wind'].value and direction is not None and speed is not None:
+                    # pypilot's own apparent wind, after its wind.offset and
+                    # masthead compensation, so other devices steer by the
+                    # same wind as pypilot. N2K angles are 0..2pi.
+                    angle_rad = (direction % 360.0) * 3.141592653589793 / 180.0
+                    fields = [
+                        nmea2000.NMEA2000Field(id='sid', value=sid),
+                        nmea2000.NMEA2000Field(id='windSpeed', value=speed / 1.94384),
+                        nmea2000.NMEA2000Field(id='windAngle', value=angle_rad),
+                        nmea2000.NMEA2000Field(id='reference', value='Apparent'),
+                        nmea2000.NMEA2000Field(id='reserved_43', value=0),
+                    ]
+                    message = nmea2000.NMEA2000Message(PGN=130306, source=0, destination=255, priority=2, fields=fields)
+                    await self.send_message(message)
 
                 self.last_imu_time = t
 
@@ -599,6 +636,8 @@ class N2KBridge(object):
         self.publish_msgs()
 
         pypilot_msgs = self.client.receive()
+        if pypilot_msgs:
+            self.last_pypilot_time = time.monotonic()
         for name in pypilot_msgs:
             value = pypilot_msgs[name]
             self.last_values[name] = value
