@@ -61,11 +61,11 @@ msgstr "Annuleren"
 
 #: static/pypilot_control.js:468
 msgid "Engaged"
-msgstr "Betrokken"
+msgstr "Actief"
 
 #: static/pypilot_control.js:470
 msgid "Disengaged"
-msgstr "Uitgeschakeld"
+msgstr "Niet actief"
 
 #: static/pypilot_control.js:546
 msgid "Motor temperature"
@@ -97,7 +97,7 @@ msgstr "Controle"
 
 #: templates/index.html:33
 msgid "Gain"
-msgstr "Verdienen"
+msgstr "Gains"
 
 #: templates/index.html:36
 msgid "Calibration"
@@ -113,7 +113,7 @@ msgstr "Statistieken"
 
 #: templates/index.html:49
 msgid "Heading"
-msgstr "Rubriek"
+msgstr "Kompaskoers"
 
 #: templates/index.html:52
 msgid "Command"
@@ -133,11 +133,11 @@ msgstr "Magnetische koers"
 
 #: templates/index.html:97
 msgid "Pitch"
-msgstr "Toonhoogte"
+msgstr "Pitch"
 
 #: templates/index.html:98
 msgid "Roll"
-msgstr "Rollen"
+msgstr "Helling"
 
 #: templates/index.html:99 templates/index.html:105
 msgid "Press"
@@ -185,11 +185,11 @@ msgstr "gecentreerd"
 
 #: templates/index.html:121
 msgid "port range"
-msgstr "poort bereik"
+msgstr "bakboordbereik"
 
 #: templates/index.html:122
 msgid "starboard range"
-msgstr "stuurboord bereik"
+msgstr "stuurboordbereik"
 
 #: templates/index.html:123 templates/index.html:146
 msgid "reset"
@@ -201,7 +201,7 @@ msgstr "Roer bereik"
 
 #: templates/index.html:127
 msgid "Degrees"
-msgstr "Graden"
+msgstr "graden"
 
 #: templates/index.html:133
 msgid "Display"
@@ -209,7 +209,7 @@ msgstr "Weergave"
 
 #: templates/index.html:134
 msgid "Clear"
-msgstr "Duidelijk"
+msgstr "Helder"
 
 #: templates/index.html:135
 msgid "Dark"
@@ -249,7 +249,7 @@ msgstr "Logboeken"
 
 #: templates/index.html:161
 msgid "Port"
-msgstr "Haven"
+msgstr "Bakboord"
 
 #: templates/index.html:163
 msgid "Starboard"
@@ -269,7 +269,7 @@ msgstr "Latentie van de webserver"
 
 #: templates/wifi.html:4
 msgid "setup"
-msgstr "opgericht"
+msgstr "instellingen"
 
 #: templates/wifi.html:8
 msgid "Wireless Configuration"
@@ -297,7 +297,7 @@ msgstr "Als er een probleem is, bewerkt u het bestand"
 
 #: templates/wifi.html:33
 msgid "back"
-msgstr "rug"
+msgstr "terug"
 
 #~ msgid "Wireless Configuration"
 #~ msgstr "Draadloze configuratie"
