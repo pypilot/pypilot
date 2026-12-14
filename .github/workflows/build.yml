@@ -42,5 +42,10 @@ jobs:
       - name: Install pypilot
         run: python3 setup.py install
 
+      - name: Install nmea2000
+        # Not packaged in Debian. Unpinned, like dependencies.py, so the N2K
+        # tests run against the release users get rather than skipping.
+        run: pip3 install --break-system-packages nmea2000
+
       - name: Run tests
         run: python3 -m pytest tests/ -v
