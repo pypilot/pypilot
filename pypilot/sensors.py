@@ -234,7 +234,13 @@ class gps(Sensor):
             del data['fix']
         self.speed.set(data['speed'])
         if 'track' in data:
-            self.track.set(data['track'])
+            if data['track'] is None:
+                # Clear the course without feeding null to alignment or filtering.
+                self.track.set(False)
+                data = data.copy()
+                del data['track']
+            else:
+                self.track.set(data['track'])
         if 'declination' in data:
             self.declination.set(data['declination'])
 
