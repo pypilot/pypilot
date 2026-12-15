@@ -1,10 +1,11 @@
-"""Exercise the production IMU output and bridge with synthetic measurements."""
+"""Exercise the production NMEA output and bridge with synthetic measurements."""
 from collections import deque
 from types import SimpleNamespace
 
 import pytest
+from pypilot.nmea import Nmea, check_nmea_cksum, nmeaBridge, parse_nmea_rudder
 
-from pypilot.nmea import Nmea, nmeaBridge, check_nmea_cksum
+from rudder import Rudder
 
 
 @pytest.fixture
@@ -62,3 +63,34 @@ def test_turn_rate_sent_in_degrees_per_minute(output, degrees_per_second, expect
     sender.poll()
     bridge.receive_pipe()
     assert len(lines) == 4
+
+
+def test_rudder_reset_does_not_report_false_centre(output, monkeypatch):
+    sender, bridge, _, lines = output
+    rudder = Rudder(SimpleNamespace(register=lambda value: value))
+    sender.sensors.rudder = rudder
+    sender.sensors.sensors['rudder'] = rudder
+    sender.nmea_times = {}
+    rudder.source.set('servo')
+
+    def poll(now):
+        monkeypatch.setattr('pypilot.nmea.time.monotonic', lambda: now)
+        lines.clear()
+        sender.poll()
+        bridge.receive_pipe()
+        assert all(check_nmea_cksum(line.strip()) for line in lines)
+        return [line for line in lines if line.startswith('$APRSA,')]
+
+    rudder.angle.set(12.0)
+    line, = poll(10)
+    assert line.startswith('$APRSA,-12.000,A,,*')
+
+    # Servo.close_driver() resets the angle before the source times out.
+    rudder.reset()
+    assert poll(11) == []
+    assert poll(12) == []
+
+    # Skipped readings must not delay a genuine zero on recovery.
+    rudder.angle.set(0.0)
+    line, = poll(12.1)
+    assert parse_nmea_rudder(line) == ('rudder', {'angle': 0.0})

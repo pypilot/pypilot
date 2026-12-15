@@ -541,7 +541,11 @@ class Nmea:
                         wind = self.sensors.truewind
                         self.send_nmea('APMWV,%.3f,T,%.3f,N,A' % (resolv(wind.direction.value, 180), wind.speed.value))
                     elif name == 'rudder':
-                        self.send_nmea('APRSA,%.3f,A,,' % -self.sensors.rudder.angle.value)
+                        # A reset clears the angle before the source times out. Zero is valid.
+                        rudder = self.sensors.rudder
+                        if rudder.invalid():
+                            continue
+                        self.send_nmea('APRSA,%.3f,A,,' % -rudder.angle.value)
                     period = 1/rate
                     self.nmea_times[name] = max(min(self.nmea_times[name] + period, t+period), t)
 
