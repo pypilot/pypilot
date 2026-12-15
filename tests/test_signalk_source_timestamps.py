@@ -2,6 +2,9 @@ import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
+import sensors
 import signalk
 
 
@@ -116,3 +119,46 @@ def test_resubscribing_clears_all_sources_for_that_sensor():
         obj.receive_signalk(json.dumps({'updates': [{'$source': source,
             'timestamp': stamp, 'values': [{'path': path, 'value': 2}]}]}))
         assert obj.signalk_values[source][path] == 2
+
+
+@pytest.mark.parametrize('split', [False, True])
+def test_explicit_null_course_clears_previous_track(monkeypatch, split):
+    obj = signalk.signalk.__new__(signalk.signalk)
+    obj.signalk_values = {}
+    obj.signalk_last_msg_time = {}
+    obj.last_gps_fix = {}
+    obj.server_clock_offset = None
+    filtered = []
+    monkeypatch.setattr(sensors, 'GPSFilterProcess', lambda client: SimpleNamespace(
+        update=lambda data, t, source: filtered.append(data.copy())))
+    gps = sensors.gps(SimpleNamespace(register=lambda value: value))
+
+    def receive(second, **fields):
+        obj.receive_signalk(json.dumps({'updates': [{'$source': 'GP',
+            'timestamp': f'2026-07-15T12:00:{second:02}Z',
+            'values': [{'path': 'navigation.' + name, 'value': value}
+                       for name, value in fields.items()]}]}))
+        fix = obj.gps_fix('GP', obj.signalk_values['GP'])
+        assert gps.write(fix, 'signalk')
+
+    pos = {'latitude': 52.0780525, 'longitude': 5.2561585}
+    receive(0, position=pos, courseOverGroundTrue=90 * signalk.radians)
+    assert gps.track.value == 90
+
+    gps.alignmentCounter.set(2)
+    if split:
+        # A course may arrive in a separate frame for the same fix.
+        receive(1, position=pos, speedOverGround=signalk.meters_s)
+        assert gps.track.value == 90
+        receive(1, courseOverGroundTrue=None)
+    else:
+        receive(1, position=pos, speedOverGround=signalk.meters_s, courseOverGroundTrue=None)
+    assert gps.track.value is False
+    assert 'track' not in filtered[-1] and 'track' not in gps.fix.value
+    assert gps.speed.value == 1 and gps.fix.value['lat'] == pos['latitude']
+    assert gps.alignmentCounter.value == 2
+
+    receive(2, position=pos, courseOverGroundTrue=0.0)
+    assert gps.track.value is not False and gps.track.value == 0
+    assert filtered[-1]['track'] == 0
+    assert gps.alignmentCounter.value == 1

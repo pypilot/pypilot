@@ -763,7 +763,11 @@ class signalk:
                 value = values.pop(path)
                 # An initial subscription may return a course from long before this fix.
                 dt = _parse_signalk_timestamp(stamps[source, path]) - fix['timestamp']
-                if abs(dt) >= GPS_TIMEOUT or type(value) not in (int, float) or not math.isfinite(value):
+                # Preserve an explicit loss of course for this fix. An omitted
+                # course may still arrive in another frame.
+                if path == course and value is None and dt == 0:
+                    fix[key] = None
+                elif abs(dt) >= GPS_TIMEOUT or type(value) not in (int, float) or not math.isfinite(value):
                     fix.pop(key, None)
                 else:
                     fix[key] = value / scale
