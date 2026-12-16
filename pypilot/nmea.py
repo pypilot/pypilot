@@ -316,6 +316,15 @@ nmea_parsers = {'gps': parse_nmea_gps, 'wind': parse_nmea_wind, 'rudder': parse_
 from pypilot.linebuffer import linebuffer
 
 
+def _queue_nmea_message(messages, name, msg, device):
+    # VHW and LWY can arrive in the same poll. Keep both from one device.
+    if name == 'water' and name in messages and messages[name]['device'] == device:
+        messages[name].update(msg)
+    else:
+        msg['device'] = device
+        messages[name] = msg
+
+
 class NMEASerialDevice:
     def __init__(self, path):
         self.device = serial.Serial(*path)
@@ -445,8 +454,7 @@ class Nmea:
             if result:
                 name, msg = result
                 if name:
-                    msg['device'] = line[1:3] + device.path[0]
-                    serial_msgs[name] = msg
+                    _queue_nmea_message(serial_msgs, name, msg, line[1:3] + device.path[0])
                 break
 
     def remove_serial_device(self, device):
@@ -703,8 +711,7 @@ class nmeaBridge:
             result = parser(line)
             if result:
                 name, msg = result
-                msg['device'] = line[1:3] + device
-                self.msgs[name] = msg
+                _queue_nmea_message(self.msgs, name, msg, line[1:3] + device)
                 return
 
     def new_socket_connection(self, connection, address):
