@@ -7,6 +7,10 @@
 # License as published by the Free Software Foundation; either
 # version 3 of the License, or (at your option) any later version.
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 from resolv import *
 from values import *
 
@@ -14,11 +18,11 @@ from values import *
 class TackSensorLog:
     def __init__(self, threshold):
         self.log = []
-        self.time = time.monotonic()
+        self.time = clock.monotonic()
         self.threshold = threshold
 
     def update(self, value):
-        t = time.monotonic()
+        t = clock.monotonic()
         dt = t - self.time
         # limit update rate
         if dt < .25:
@@ -88,7 +92,7 @@ class Tack:
         self.use_heel = self.register(BooleanProperty, 'use_heel', False, persistent=True)
         self.use_wind_direction = self.register(BooleanProperty, 'use_wind_direction', True, persistent=True)
         self.current_direction = 'port'  # so user can't change while tacking
-        self.time = time.monotonic()
+        self.time = clock.monotonic()
 
         self.wind_log = TackSensorLog(20)
         self.heel_log = TackSensorLog(7)
@@ -103,7 +107,7 @@ class Tack:
         if self.use_wind_direction.value and self.ap.sensors.wind.source.value != 'none':
             d = resolv(self.ap.sensors.wind.direction.value)
             r = self.wind_log.update(d)
-        elif self.use_heel.value and time.monotonic() - self.time > 30:
+        elif self.use_heel.value and clock.monotonic() - self.time > 30:
             r = self.heel_log.update(self.ap.boatimu.heel)
 
         if r:
@@ -121,7 +125,7 @@ class Tack:
             return # done
 
         # tacking initiated, enter waiting state
-        t = time.monotonic()
+        t = clock.monotonic()
         if self.state.value == 'begin':
             self.time = t
             if self.direction.value == 'none':

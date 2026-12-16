@@ -18,6 +18,10 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import fcntl
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 import serialprobe
 from values import *
 
@@ -185,7 +189,7 @@ class TimedProperty(Property):
 
     # record time whenever externally set (manual override or control)
     def set(self, value):
-        self.time = time.monotonic()
+        self.time = clock.monotonic()
         self.set_time = self.time
         self.use_period = False # manual control is not delayed by period
         return super().set(value)
@@ -193,7 +197,7 @@ class TimedProperty(Property):
     # internal command set, normal autopilot uses a period
     # to avoid short movements, but this can be overriden by some pilots
     def command(self, value):
-        t = time.monotonic()
+        t = clock.monotonic()
         if t - self.set_time < .8:
             return # ignore pilot command if recent manual override
         self.time = t
@@ -205,11 +209,11 @@ class TimeoutSensorValue(SensorValue):
         super().__init__(name, False, fmt='%.3f')
 
     def set(self, value):
-        self.time = time.monotonic()
+        self.time = clock.monotonic()
         super().set(value)
 
     def timeout(self):
-        if self.value and time.monotonic() - self.time > 8:
+        if self.value and clock.monotonic() - self.time > 8:
             self.set(False)
 
 # range setting bounded pairs, don't let max setting below min setting, and ensure max is at least min
@@ -276,7 +280,7 @@ class Servo:
         self.voltage = self.register(SensorValue, 'voltage')
         self.current = self.register(SensorValue, 'current')
         self.current.noise = self.register(SensorValue, 'current.noise')
-        self.current.lasttime = time.monotonic()
+        self.current.lasttime = clock.monotonic()
         self.controller_temp = self.register(TimeoutSensorValue, 'controller_temp')
         self.motor_temp = self.register(TimeoutSensorValue, 'motor_temp')
 
@@ -329,7 +333,7 @@ class Servo:
         self.ap_enabled = False
         self.last_ap_enabled = False
 
-        self.last_zero_command_time = self.command_timeout = time.monotonic()
+        self.last_zero_command_time = self.command_timeout = clock.monotonic()
         self.driver_timeout_start = 0
 
         self.state = self.register(StringValue, 'state', 'none')
@@ -344,7 +348,7 @@ class Servo:
         return self.client.register(_type(*(['servo.' + name] + list(args)), **kwargs))
 
     def send_command(self):
-        t = time.monotonic()
+        t = clock.monotonic()
         dp = t - self.position_command.time
         dc = t - self.command.time
 
@@ -377,7 +381,7 @@ class Servo:
         self.do_command(pid)
 
     def do_command(self, speed):
-        t = time.monotonic()
+        t = clock.monotonic()
         dt = t - self.inttime
         if self.ap_enabled:  # reset windup when not engaged
             self.disengaged = False
@@ -391,7 +395,7 @@ class Servo:
 
         if not speed:
             #print('timeout', t - self.command_timeout)
-            if not self.ap_enabled and time.monotonic() - self.command.set_time > 1:
+            if not self.ap_enabled and clock.monotonic() - self.command.set_time > 1:
                 self.disengaged = True
             self.raw_command(0)
             return
@@ -524,7 +528,7 @@ class Servo:
         lp = .001
         self.duty.set(lp*int(not not command) + (1-lp)*self.duty.value)
 
-        t = time.monotonic()
+        t = clock.monotonic()
         if command == 0:
             # only send at .2 seconds when command is zero for more than a second
             if t > self.command_timeout + 1 and t - self.last_zero_command_time < .2:
@@ -611,7 +615,7 @@ class Servo:
         if not self.driver:
             device_path = serialprobe.probe('servo', [38400], 5)
             if device_path:
-                print('servo probe', device_path, time.monotonic())
+                print('servo probe', device_path, clock.monotonic())
                 try:
                     device = serial.Serial(*device_path)
                 except Exception as e:
@@ -632,7 +636,7 @@ class Servo:
                 self.send_driver_params()
                 self.device = device
                 self.device.path = device_path[0]
-                self.lastpolltime = time.monotonic()
+                self.lastpolltime = clock.monotonic()
 
         if not self.driver:
             return
@@ -642,7 +646,7 @@ class Servo:
             print('servo lost')
             self.close_driver()
             return
-        t = time.monotonic()
+        t = clock.monotonic()
         if result == 0:
             d = t - self.lastpolltime
             if d > 4:

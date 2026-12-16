@@ -16,6 +16,10 @@ import time
 import queue
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 import pyjson
 from bufferedsocket import LineBufferedNonBlockingSocket
 from values import Value
@@ -40,7 +44,7 @@ class Watch:
         if value.info.get('profiled') == 'immediate':
             period = 0  # override watch period
         self.period = period
-        self.time = time.monotonic() + period
+        self.time = clock.monotonic() + period
 
 class ClientWatch(Value):
     def __init__(self, values, client):
@@ -81,7 +85,7 @@ class ClientValues(Value):
                 self.value[name] = values[name]
 
     def send_watches(self):
-        t0 = time.monotonic()
+        t0 = clock.monotonic()
         while self.pqwatches:
             if t0 < self.pqwatches[0][0]:
                 break # no more are ready

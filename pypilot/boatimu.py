@@ -21,6 +21,11 @@ import time
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 try:
+    from pypilot import clock
+except ImportError:
+    import clock
+
+try:
     import quaternion
     import vector
     from client import pypilotClient
@@ -246,12 +251,12 @@ class FrequencyValue(SensorValue):
     def __init__(self, name):
         super().__init__(name)
         self.loopc = 0
-        self.t0 = time.monotonic()
+        self.t0 = clock.monotonic()
 
     def strobe(self):
         self.loopc += 1
         if self.loopc == 4: # update timing from 5 cycles
-            t1 = time.monotonic()
+            t1 = clock.monotonic()
             self.set(self.loopc/(t1-self.t0))
             self.t0 = t1
             self.loopc = 0
@@ -283,11 +288,11 @@ class TimeValue(StringValue):
     def reset(self):
         self.lastupdate_value = 0
         self.total = 0
-        self.start = time.monotonic()
+        self.start = clock.monotonic()
         self.set(0)
 
     def update(self):
-        t = time.monotonic()
+        t = clock.monotonic()
         if self.stopped:
             self.stopped = False
             self.start = t
@@ -300,7 +305,7 @@ class TimeValue(StringValue):
     def stop(self):
       if self.stopped:
         return
-      self.total += time.monotonic() - self.start
+      self.total += clock.monotonic() - self.start
       self.stopped = True
 
     def get_msg(self):
@@ -436,7 +441,7 @@ class BoatIMU:
 
         self.imu = IMU(client.server)
 
-        self.last_imuread = time.monotonic() + 4 # ignore failed readings at startup
+        self.last_imuread = clock.monotonic() + 4 # ignore failed readings at startup
         self.cal_data = False
         self.reset_alignment = False
 
@@ -474,7 +479,7 @@ class BoatIMU:
                 data = nextdata
 
         if not data:
-            if time.monotonic() - self.last_imuread > 1 and self.frequency.value:
+            if clock.monotonic() - self.last_imuread > 1 and self.frequency.value:
                 print('IMURead failed!')
                 self.frequency.set(False)
                 for name in self.SensorValues:
@@ -486,7 +491,7 @@ class BoatIMU:
             print(_('accel values invalid'), data['accel'])
             return False
 
-        self.last_imuread = time.monotonic()
+        self.last_imuread = clock.monotonic()
         self.frequency.strobe()
 
         # apply alignment calibration
