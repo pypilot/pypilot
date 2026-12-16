@@ -9,6 +9,10 @@
 
 import math
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 from pypilot.values import *
 from sensors import Sensor
 
@@ -20,7 +24,7 @@ class Rudder(Sensor):
         self.angle = self.register(SensorValue, 'angle')
         self.speed = self.register(SensorValue, 'speed')
         self.last = None
-        self.last_time = time.monotonic()
+        self.last_time = clock.monotonic()
         self.offset = self.register(Value, 'offset', 0.0, persistent=True)
         self.scale = self.register(Value, 'scale', 100.0, persistent=True)
         self.nonlinearity = self.register(Value, 'nonlinearity',  0.0, persistent=True)
@@ -151,7 +155,7 @@ class Rudder(Sensor):
                 self.autogain_state='idle'
                 self.calibration_state.set('idle')
 
-            t = time.monotonic()
+            t = clock.monotonic()
             if self.autogain_state=='idle':
                 self.gain.set(1)
                 self.autogain_state='fwd'
@@ -178,7 +182,7 @@ class Rudder(Sensor):
             if self.autogain_state=='rev':
                 self.command.set(-1)
                 if abs(self.value) >= rng:
-                    dt = time.monotonic() - self.autogain_time
+                    dt = clock.monotonic() - self.autogain_time
                     #print('hardover', dt, 'with', rng/dt, 'deg/s')
                     # 5 deg/s is gain of 1
 
@@ -227,7 +231,7 @@ class Rudder(Sensor):
 
         #print(angle, raw, scale, offset, nonlinearity)
 
-        t = time.monotonic()
+        t = clock.monotonic()
         dt = t - self.last_time
 
         if dt > 1:

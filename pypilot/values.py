@@ -10,6 +10,11 @@
 import math
 import time
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
+
 import pyjson
 from resolv import resolv
 
@@ -45,7 +50,7 @@ class Value:
                 self.client.send(self.name+'='+self.get_msg()+'\n')
 
             elif self.pwatch:
-                t0 = time.monotonic()
+                t0 = clock.monotonic()
                 if t0 >= self.watch.time:
                     self.watch.time = t0 # watch already expired, increment time
                 self.client.values.insert_watch(self.watch)

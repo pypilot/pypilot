@@ -25,6 +25,10 @@ sys.stderr = io.TextIOWrapper(sys.stderr.detach(), line_buffering=True)
 pypilot_dir = os.path.expanduser('~') + '/.pypilot/'
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 import pilots
 import servo
 import tacking
@@ -191,7 +195,7 @@ class TimedQueue:
     self.length = length
 
   def add(self, data):
-    t = time.monotonic()
+    t = clock.monotonic()
     while self.data and self.data[0][1] < t-self.length:
       self.data = self.data[1:]
     self.data.append((data, t))
@@ -215,7 +219,7 @@ class Autopilot:
         self.servo = servo.Servo(self.client, self.sensors)
         self.version = self.register(Value, 'version', 'pypilot' + ' ' + strversion)
         self.timestamp = self.client.register(TimeStamp())
-        self.starttime = time.monotonic()
+        self.starttime = clock.monotonic()
         self.preferred_mode = self.register(ModeValue, 'preferred_mode')
         self.mode = self.register(ModeProperty, 'mode', self.preferred_mode)        
         self.modes = self.register(JSONValue, 'modes', [])
@@ -235,7 +239,7 @@ class Autopilot:
         self.heading = self.register(SensorValue, 'heading', directional=True)
         self.heading_error = self.register(SensorValue, 'heading_error')
         self.heading_error_int = self.register(SensorValue, 'heading_error_int')
-        self.heading_error_int_time = time.monotonic()
+        self.heading_error_int_time = clock.monotonic()
 
         # track heading command changes
         self.heading_command_rate = self.register(SensorValue, 'heading_command_rate')
@@ -281,7 +285,7 @@ class Autopilot:
         if os.system(cmd):
             print(_('warning: failed to make autopilot process realtime'))
 
-        self.lasttime = time.monotonic()
+        self.lasttime = clock.monotonic()
 
         # setup all processes to exit on any signal
         self.childprocesses = [self.boatimu.imu, self.boatimu.auto_cal,
@@ -493,7 +497,7 @@ class Autopilot:
         
     def iteration(self):
         data = False
-        t0 = time.monotonic()
+        t0 = clock.monotonic()
 
         self.server.poll() # needed if not multiprocessed
 
@@ -510,20 +514,20 @@ class Autopilot:
                 self.servo.command.command(0)
             self.servo.poll()
             
-        t1 = time.monotonic()
+        t1 = clock.monotonic()
         if t1 - t0 > period/2 + rdt:
             print(_('server/client is running too _slowly_'), t1-t0)
 
         self.sensors.poll()
 
-        t2 = time.monotonic()
+        t2 = clock.monotonic()
         if t2-t1 > period/2:
             print(_('sensors is running too _slowly_'), t2-t1)
 
         sp = 0
         for tries in range(14): # try 14 times to read from imu
-            timu = time.monotonic()
-            t2 = time.monotonic()
+            timu = clock.monotonic()
+            t2 = clock.monotonic()
             data = self.boatimu.read()
             if data:
                 break
@@ -534,7 +538,7 @@ class Autopilot:
             #if not data:
             #print('autopilot failed to read imu at time:', time.monotonic(), period)
 
-        t3 = time.monotonic()
+        t3 = clock.monotonic()
         if t3-t2 > period*2/3 and data and t2-self.starttime > 15:
             print('read imu running too _slowly_', t3-t2, period)
 
@@ -598,7 +602,7 @@ class Autopilot:
         # servo can only disengage under manual control
         self.servo.ap_enabled = self.enabled.value
 
-        t4 = time.monotonic()
+        t4 = clock.monotonic()
         if t4-t3 > period/2:
             print(_('autopilot routine is running too _slowly_'), t4-t3)
 
@@ -620,7 +624,7 @@ class Autopilot:
             new_int = max(abs(e)-abs(self.heading_command_rate.value/2), 0)
             self.heading_error_int.set(sign*new_int)
 
-        t5 = time.monotonic()
+        t5 = clock.monotonic()
         if t5-t4 > period/2 and self.servo.driver:
             print(_('servo is running too _slowly_'), t5-t4)
 
@@ -630,12 +634,12 @@ class Autopilot:
         #if self.watchdog_device:
         #    self.watchdog_device.write('c')
 
-        t6 = time.monotonic()
+        t6 = clock.monotonic()
         if t6-t0 > period and t0-self.starttime > 5 and self.enabled.value:
             print(_('autopilot iteration running too slow'), t6-t0)
 
         while self.enabled.value:  # sleep remainder of period
-            dt = period - (time.monotonic() - t0) + sp
+            dt = period - (clock.monotonic() - t0) + sp
             if dt >= period or dt <= 0:
                 break
 

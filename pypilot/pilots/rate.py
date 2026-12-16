@@ -9,6 +9,7 @@
 
 from pilot import AutopilotPilot
 
+from pypilot import clock
 from pypilot.values import *
 
 disabled = True
@@ -27,7 +28,7 @@ class RatePilot(AutopilotPilot):
 
 
   def process(self):
-    t = time.monotonic()
+    t = clock.monotonic()
     ap = self.ap
 
     # compute command

@@ -12,7 +12,7 @@ import os
 
 from pilot import AutopilotPilot
 
-from pypilot import vector
+from pypilot import clock, vector
 
 #from pypilot.resolv import resolv
 from pypilot.values import *
@@ -159,7 +159,7 @@ class FuzzyPilot(AutopilotPilot):
             print('failed to load fuzzy data', e)
 
     def process(self):
-        t0 = time.monotonic()
+        t0 = clock.monotonic()
         ap = self.ap
 
         # update sea state calculation
@@ -171,12 +171,12 @@ class FuzzyPilot(AutopilotPilot):
         if not ap.enabled.value:
             return
 
-        t1 = time.monotonic()
+        t1 = clock.monotonic()
         # compute fuzzy command from matrix and command servo
         command = fuzzy_compute(0, self.dimensions, self.matrix)
-        t2 = time.monotonic()
+        t2 = clock.monotonic()
         ap.servo.command.command(command)
-        t3 = time.monotonic()
+        t3 = clock.monotonic()
 
         # feedback to update fuzzy matrix
         P = ap.heading_error.value
@@ -184,18 +184,18 @@ class FuzzyPilot(AutopilotPilot):
         error = P*self.learningP.value + D*self.learningD.value
 
         state = list(map(lambda x : x[1].value, self.dimensions))
-        t = time.monotonic() # store fuzzy matrix every 10 minutes
+        t = clock.monotonic() # store fuzzy matrix every 10 minutes
         if t - self.history_time > .2:
             self.history.clear() # forget history when time skip
         self.history_time = t
 
         self.history.append((state, error))
-        t4 = time.monotonic()
+        t4 = clock.monotonic()
         if len(self.history) == self.history_count:
             prev, self.history = self.history[0], self.history[1:]
             prev_state, prev_error = prev
             fuzzy_train(self.dimensions, self.matrix, prev_state, error)
-            t5 = time.monotonic()
+            t5 = clock.monotonic()
 
             if t - self.matrix_time > 600:
                 print('fuzzy store')

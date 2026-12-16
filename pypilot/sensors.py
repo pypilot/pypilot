@@ -9,6 +9,10 @@
 
 import math
 
+try:
+    from pypilot import clock
+except ImportError:
+    import clock
 from client import *
 from gps_filter import *
 from gpsd import gpsd
@@ -46,7 +50,7 @@ class Sensor:
             print(_('sensor found'), self.name, source, data['device'], time.asctime(time.localtime(time.time())))
             self.source.set(source)
             self.device = data['device']
-        self.lastupdate = time.monotonic()
+        self.lastupdate = clock.monotonic()
 
         return True
 
@@ -162,7 +166,7 @@ class TrueWind(BaseWind):
             self.speed.set(TrueWind.compute_true_wind_speed(boat_speed, wind_speed, wind_direction))
             self.weight()
 
-            self.lastupdate = time.monotonic()
+            self.lastupdate = clock.monotonic()
 
 class APB(Sensor):
     def __init__(self, client):
@@ -171,7 +175,7 @@ class APB(Sensor):
         self.xte = self.register(SensorValue, 'xte')
         # 300 is 30 degrees for 1/10th mile
         self.gain = self.register(RangeProperty, 'xte.gain', 300, 0, 3000, persistent=True)
-        self.last_time = time.monotonic()
+        self.last_time = clock.monotonic()
         self.pending_command = None
 
     def reset(self):
@@ -179,7 +183,7 @@ class APB(Sensor):
         self.xte.update(0)
 
     def update(self, data, source=None):
-        t = time.monotonic()
+        t = clock.monotonic()
         if t - self.last_time < .5: # only accept apb update at 2hz
             return False
 
@@ -224,7 +228,7 @@ class gps(Sensor):
         self.gps_alignment_track = False
 
         self.filtered = GPSFilterProcess(client)
-        self.lastpredictt = time.monotonic()
+        self.lastpredictt = clock.monotonic()
 
         self.rate.set(1.0)
 
@@ -239,11 +243,11 @@ class gps(Sensor):
             self.declination.set(data['declination'])
 
         self.fix.set(data)
-        self.filtered.update(data, time.monotonic(), source)
+        self.filtered.update(data, clock.monotonic(), source)
 
         if self.alignmentCounter.value > 0 and 'track' in data:
             # Reset the circular average when a new alignment is initiated.
-            t0 = time.monotonic()
+            t0 = clock.monotonic()
             if self.alignmentCounter.value != self.last_alignmentCounter or not self.gps_alignment_track:
                 x, y, t = 0, 0, t0
             else:
@@ -306,7 +310,7 @@ class Water(Sensor):
         self.water_wind_direction = self.register(SensorValue, 'wind.direction')
 
     def update(self, data, source=None):
-        t = time.monotonic()
+        t = clock.monotonic()
         if 'speed' not in data and 'leeway' not in data:
             return False
 
@@ -325,7 +329,7 @@ class Water(Sensor):
 
         return # disable until further testing
 
-        t = time.monotonic()
+        t = clock.monotonic()
         if t-self.last_leeway_measurement > 3:
             heel = ap.boatimu.heel
             K = 5 # need to calibrate from gps when user indicates there are no currents
@@ -413,7 +417,7 @@ class Sensors:
         self.rudder.poll()
 
         # timeout sources
-        t = time.monotonic()
+        t = clock.monotonic()
         for name in self.sensors:
             sensor = self.sensors[name]
             if sensor.source.value == 'none':

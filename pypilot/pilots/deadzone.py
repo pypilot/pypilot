@@ -12,6 +12,7 @@
 
 from pilot import AutopilotPilot
 
+from pypilot import clock
 from pypilot.values import *
 
 disabled = True
@@ -27,7 +28,7 @@ class DeadZonePilot(AutopilotPilot):
     self.PosGain('FF', .6, 3.0)   # feed forward
 
   def process(self):
-    t = time.monotonic()
+    t = clock.monotonic()
     ap = self.ap
 
     # compute command
